@@ -1,8 +1,10 @@
 import io
+import subprocess
+import sys
 
 import pytest
 
-from webapp import app, parse_json, TRANSCRIBE_PROMPT
+from webapp import app, parse_json, TRANSCRIBE_PROMPT, _tee
 
 
 def test_transcribe_prompt_requests_facturadata_and_full_ticket():
@@ -55,3 +57,18 @@ def test_run_rejects_unknown_rfc_before_calling_openai(client):
     r = client.post("/run", data=data, content_type="multipart/form-data")
     assert r.status_code == 400
     assert r.get_json() == {"error": "unknown RFC 'ZZZ000000000'; add rfcs/ZZZ000000000.json"}
+
+
+def test_tee_forwards_to_both_log_file_and_cli_sink(tmp_path):
+    proc = subprocess.Popen(
+        [sys.executable, "-u", "-c", "print('alpha'); print('beta')"],
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
+    )
+    log = tmp_path / "r.log"
+    sink = io.StringIO()
+    _tee(proc, log, "RUN1", sink=sink)
+    # log file gets the raw child output (this is what the web UI polls)
+    assert log.read_text(encoding="utf-8") == "alpha\nbeta\n"
+    # the CLI sink gets the same lines, labelled by run
+    assert sink.getvalue() == "[RUN1] alpha\n[RUN1] beta\n"
+    assert proc.returncode == 0

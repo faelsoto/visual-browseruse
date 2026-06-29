@@ -15,6 +15,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -47,6 +48,20 @@ app = Flask(__name__)
 # Launched agent processes, keyed by log filename, so /log can stream each run's
 # output and report when it finishes.
 RUNS: dict[str, subprocess.Popen] = {}
+
+
+def _tee(proc: subprocess.Popen, log_path: Path, label: str, sink=None) -> None:
+    """Forward the child's combined output, line by line, to its log file (which
+    the web UI polls) AND `sink` (the CLI), so a run is visible in both places.
+    Runs to completion, then reaps the process so /log can report it finished."""
+    sink = sink if sink is not None else sys.stdout
+    with open(log_path, "w", encoding="utf-8") as fh:
+        for line in proc.stdout:
+            fh.write(line)
+            fh.flush()
+            sink.write(f"[{label}] {line}")
+            sink.flush()
+    proc.wait()
 
 
 def available_rfcs() -> list[str]:
@@ -236,18 +251,26 @@ def run():
     ticket_path = UPLOADS / f"{stamp}-{rfc}.json"
     ticket_path.write_text(json.dumps(ticket, ensure_ascii=False, indent=2), encoding="utf-8")
 
-    cmd = [sys.executable, str(BASE / "facturar.py"), rfc, str(ticket_path)]
+    # -u so the child streams unbuffered (prompt logs in both the UI and the CLI).
+    cmd = [sys.executable, "-u", str(BASE / "facturar.py"), rfc, str(ticket_path)]
     if auto_submit:
         cmd.append("--auto-submit")
     if no_guide:
         cmd.append("--no-guide")
     log_path = UPLOADS / f"{stamp}-{rfc}.log"
     # Fire-and-forget: the agent opens its own (headed) browser and runs for a while;
-    # the request returns the transcription immediately, the run logs to its file, and
-    # the UI streams it via /log/<name> until the process exits.
-    RUNS[log_path.name] = subprocess.Popen(
-        cmd, cwd=str(BASE), stdout=open(log_path, "w"), stderr=subprocess.STDOUT
+    # the request returns the transcription immediately. A tee thread forwards the
+    # child's output to its log file (the UI polls /log/<name>) AND to this process's
+    # stdout (the CLI). stdin=DEVNULL so a supervised run never blocks on our terminal.
+    proc = subprocess.Popen(
+        cmd, cwd=str(BASE),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        text=True, bufsize=1,
     )
+    RUNS[log_path.name] = proc
+    print(f"[{rfc}] launched: {' '.join(cmd[1:])}", flush=True)
+    threading.Thread(target=_tee, args=(proc, log_path, rfc), daemon=True).start()
 
     return jsonify(
         message="agent launched — watch the browser window and the log below",
