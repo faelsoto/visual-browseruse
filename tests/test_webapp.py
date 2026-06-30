@@ -4,7 +4,9 @@ import sys
 
 import pytest
 
-from webapp import app, parse_json, TRANSCRIBE_PROMPT, _tee
+from PIL import Image
+
+from webapp import app, parse_json, normalize_image, TRANSCRIBE_PROMPT, _tee
 
 
 def test_transcribe_prompt_requests_facturadata_and_full_ticket():
@@ -57,6 +59,19 @@ def test_run_rejects_unknown_rfc_before_calling_openai(client):
     r = client.post("/run", data=data, content_type="multipart/form-data")
     assert r.status_code == 400
     assert r.get_json() == {"error": "unknown RFC 'ZZZ000000000'; add rfcs/ZZZ000000000.json"}
+
+
+def test_normalize_image_reencodes_to_capped_jpeg():
+    buf = io.BytesIO()
+    Image.new("RGB", (4000, 3000), (10, 20, 30)).save(buf, format="PNG")
+    out, mime = normalize_image(buf.getvalue())
+    assert mime == "image/jpeg"
+    assert out[:3] == b"\xff\xd8\xff"  # JPEG magic bytes
+    assert Image.open(io.BytesIO(out)).size == (2048, 1536)  # long side capped, aspect kept
+
+
+def test_normalize_image_falls_back_on_undecodable_bytes():
+    assert normalize_image(b"definitely not an image") == (b"definitely not an image", "")
 
 
 def test_tee_forwards_to_both_log_file_and_cli_sink(tmp_path):

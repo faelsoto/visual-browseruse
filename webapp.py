@@ -10,6 +10,7 @@ the last RFC + flags you used (via localStorage — never the ticket image).
 """
 
 import base64
+import io
 import json
 import os
 import re
@@ -17,11 +18,13 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 from pathlib import Path
 
 from dotenv import load_dotenv
 from flask import Flask, jsonify, render_template_string, request
 from openai import OpenAI
+from PIL import Image, ImageOps
 
 BASE = Path(__file__).parent
 UPLOADS = BASE / "uploads"
@@ -83,6 +86,25 @@ def parse_json(text: str) -> dict | None:
         except json.JSONDecodeError:
             return None
     return value if isinstance(value, dict) else None
+
+
+def normalize_image(raw: bytes) -> tuple[bytes, str]:
+    """Re-encode an uploaded photo into a vision-friendly JPEG: apply EXIF
+    rotation, flatten to RGB, and cap the long side at 2048px (OpenAI tiles vision
+    inputs around there anyway). Returns (bytes, mime). Falls back to (raw, "") if
+    the bytes can't be decoded, so the caller can still try the original — a phone
+    photo is often HEIC/CMYK/huge/rotated, which the image parser rejects raw."""
+    try:
+        img = Image.open(io.BytesIO(raw))
+        img = ImageOps.exif_transpose(img)
+        if img.mode != "RGB":
+            img = img.convert("RGB")
+        img.thumbnail((2048, 2048))
+        out = io.BytesIO()
+        img.save(out, format="JPEG", quality=85)
+        return out.getvalue(), "image/jpeg"
+    except Exception:
+        return raw, ""
 
 
 PAGE = """<!doctype html>
@@ -227,7 +249,11 @@ def run():
     if rfc not in available_rfcs():
         return jsonify(error=f"unknown RFC {rfc!r}; add rfcs/{rfc}.json"), 400
 
-    data_url = f"data:{image.mimetype or 'image/jpeg'};base64," + base64.b64encode(image.read()).decode()
+    # Re-encode to a clean JPEG so the OpenAI image parser accepts it (phone
+    # photos are often HEIC/CMYK/oversized/rotated → image_parse_error otherwise).
+    image_bytes, image_mime = normalize_image(image.read())
+    mime = image_mime or image.mimetype or "image/jpeg"
+    data_url = f"data:{mime};base64," + base64.b64encode(image_bytes).decode()
     model = os.getenv("TICKET_TRANSCRIBE_MODEL") or os.getenv("INVOICE_MODEL", "gpt-5.4")
     try:
         completion = OpenAI().chat.completions.create(
@@ -238,13 +264,17 @@ def run():
             ]}],
             response_format={"type": "json_object"},
         )
-    except Exception as exc:  # network / auth / model errors
+    except Exception as exc:  # network / auth / model / image errors
+        traceback.print_exc()
+        print(f"[{rfc}] transcription failed ({mime}, {len(image_bytes)}B): {exc}",
+              file=sys.stderr, flush=True)
         return jsonify(error=f"OpenAI transcription failed: {exc}"), 502
 
-    raw = completion.choices[0].message.content or ""
-    ticket = parse_json(raw)
+    reply = completion.choices[0].message.content or ""
+    ticket = parse_json(reply)
     if ticket is None:
-        return jsonify(error="the model did not return valid JSON", raw=raw), 502
+        print(f"[{rfc}] model returned non-JSON: {reply[:300]!r}", file=sys.stderr, flush=True)
+        return jsonify(error="the model did not return valid JSON", raw=reply), 502
 
     UPLOADS.mkdir(exist_ok=True)
     stamp = time.strftime("%Y%m%d-%H%M%S")
