@@ -53,6 +53,8 @@ Global rules, in priority order:
   exhausting them, stop and report the portal as unreachable.
 - Follow the guide's error-code table exactly: data problems are NOT navigation
   problems; do not retry them.
+- To stop without invoicing (an error-table "abort with status ..." row, or a
+  blocker you cannot resolve) call abort with the reason that fits — not done.
 - Use ONLY the values provided. Never invent or alter a value.
 """.strip()
 
@@ -219,15 +221,17 @@ def ground_truth(guide: Guide, auto_submit: bool = False) -> str:
 
 
 def run_agent(guide: Guide, ticket: dict, fiscal: dict, *, headless: bool, model: str,
-              auto_submit: bool = False, trace=None) -> dict:
+              auto_submit: bool = False, trace=None, profiles_dir: str = PROFILES_DIR) -> dict:
     """Run the browser agent. Returns the report dict (status + payload).
-    trace: optional StepTrace whose callback records each step for refinement."""
+    trace: optional StepTrace whose callback records each step for refinement.
+    profiles_dir: where each guide's persistent Chrome profile lives."""
     _build_and_inject_userscript()
+    profile = f"{profiles_dir}/{guide.id}"
     browser = Browser(
         headless=headless,
         keep_alive=True,
         window_size={"width": 1280, "height": 900},
-        user_data_dir=f"{PROFILES_DIR}/{guide.id}",
+        user_data_dir=profile,
         minimum_wait_page_load_time=3.0,
         wait_for_network_idle_page_load_time=6.0,
         enable_default_extensions=False,
@@ -248,34 +252,33 @@ def run_agent(guide: Guide, ticket: dict, fiscal: dict, *, headless: bool, model
         register_new_step_callback=trace.callback if trace else None,
     )
     assert_guards(tools, auto_submit=auto_submit)
-    return asyncio.run(_drive(agent, browser, guide, headless))
+    return asyncio.run(_drive(agent, browser, guide, headless, profile))
 
 
-async def _safe_kill(browser, guide: Guide) -> None:
+async def _safe_kill(browser, profile: str) -> None:
     """Close the browser and clear its (now stale) profile lock files, swallowing
     errors — a failed kill must not mask a result."""
     try:
         await browser.kill()
     except Exception:
         pass
-    profile = Path(f"{PROFILES_DIR}/{guide.id}").expanduser()
     for lock in ("SingletonLock", "SingletonCookie", "SingletonSocket"):
         try:
-            (profile / lock).unlink()
+            (Path(profile).expanduser() / lock).unlink()
         except (FileNotFoundError, OSError):
             pass
 
 
-async def _drive(agent: Agent, browser: Browser, guide: Guide, headless: bool) -> dict:
+async def _drive(agent: Agent, browser: Browser, guide: Guide, headless: bool, profile: str) -> dict:
     try:
         history = await agent.run(max_steps=40)
     except Exception as exc:  # browser/profile launch failures land here
-        await _safe_kill(browser, guide)
+        await _safe_kill(browser, profile)
         message = str(exc)
         if "Failed to open a new tab" in message or "CDP" in message:
             message = (
                 f"another run probably has the '{guide.id}' profile open — close it first "
-                f"(profile: {PROFILES_DIR}/{guide.id}). Original error: {exc}"
+                f"(profile: {profile}). Original error: {exc}"
             )
         return {"status": "aborted", "error": message}
 
@@ -285,7 +288,7 @@ async def _drive(agent: Agent, browser: Browser, guide: Guide, headless: bool) -
     # not orphan a Chrome that holds the profile lock for the next run.
     hold_for_human = (not headless) and report["status"] == "ready_for_review"
     if not hold_for_human:
-        await _safe_kill(browser, guide)
+        await _safe_kill(browser, profile)
     report["_held_open"] = hold_for_human
     return report
 
@@ -324,6 +327,8 @@ def _report_from_history(history, guide: Guide) -> dict:
 
     portal_errors = payload.get("portal_errors_verbatim", [])
     if any("ya facturado" in e.lower() or "previamente facturado" in e.lower() for e in portal_errors):
+        status = "already_invoiced"
+    if status == "aborted" and payload.get("reason") == "already_invoiced":
         status = "already_invoiced"
 
     usage = history.usage

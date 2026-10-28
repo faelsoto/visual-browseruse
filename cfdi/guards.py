@@ -10,6 +10,9 @@ Three properties enforced here, mechanically rather than by prompt:
 3. Auto-submit mode (explicit --auto-submit): the deny-list is emptied and the
    run ends via `confirm_emission` after the portal confirms emission; the
    judge must agree or the run reports judge_failed, not submitted.
+4. In both modes a run that cannot invoice ends via `abort`, naming one of
+   ABORT_REASONS so callers (the facturación API) can tell why without
+   parsing prose.
 
 Pinned to browser-use==0.13.1 — the guard delegates to Tools._click_by_index
 to keep all built-in click behavior (new-tab detection, <select> handling).
@@ -18,6 +21,7 @@ to keep all built-in click behavior (new-tab detection, <select> handling).
 import asyncio
 import json
 import unicodedata
+from typing import Literal
 
 from browser_use import Tools
 from browser_use.agent.views import ActionResult
@@ -25,6 +29,12 @@ from browser_use.browser import BrowserSession
 from browser_use.tools.views import ClickElementActionIndexOnly
 
 GUARDED_CLICK_MARKER = "Click element by index. Final-submit buttons are blocked"
+
+# Why a run stopped without invoicing — the `abort` action's vocabulary.
+ABORT_REASONS = (
+    "already_invoiced", "expired", "fiscal_data_rejected", "missing_data",
+    "portal_error", "portal_unavailable", "other",
+)
 
 
 def fold(text: str) -> str:
@@ -132,6 +142,34 @@ def build_tools(stop_labels: tuple[str, ...], *, auto_submit: bool = False) -> T
     # NOTE: params must be strict-JSON-schema friendly — OpenAI's structured
     # output rejects dict[...] (arbitrary-key map) parameters with a 400 on
     # every step. Strings and typed lists only.
+    @tools.action(
+        "Call this to STOP when the invoice cannot be generated — never to report "
+        "success. reason: already_invoiced (the portal says the ticket was already "
+        "invoiced), expired (past the merchant's invoicing period), fiscal_data_rejected "
+        "(the portal rejects the receptor RFC/name/CP/régimen/uso, e.g. CFDI40147), "
+        "missing_data (the portal asks for a value you were not given), portal_error "
+        "(the portal shows a technical error), portal_unavailable (still blank or down "
+        "after the patience limit), other. detail: one sentence in Spanish telling the "
+        "end user what happened. This ends the run as a failure."
+    )
+    async def abort(
+        reason: Literal[ABORT_REASONS],
+        detail: str,
+        final_url: str,
+        portal_errors_verbatim: list[str],
+    ):
+        payload = {
+            "reason": reason,
+            "detail": detail,
+            "final_url": final_url,
+            "portal_errors_verbatim": portal_errors_verbatim,
+        }
+        return ActionResult(
+            is_done=True,
+            success=False,
+            extracted_content=json.dumps(payload, ensure_ascii=False),
+        )
+
     if auto_submit:
 
         @tools.action(
@@ -205,4 +243,4 @@ def assert_guards(tools: Tools, *, auto_submit: bool = False) -> None:
         "coordinate clicking is enabled — it bypasses the index-based click guard"
     )
     done_action = "confirm_emission" if auto_submit else "ready_for_review"
-    assert done_action in actions and "type_slowly" in actions
+    assert done_action in actions and "type_slowly" in actions and "abort" in actions

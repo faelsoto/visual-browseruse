@@ -6,6 +6,9 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "browser-use==0.13.1",
+    "dj-database-url>=3.0",
+    "django>=6.1,<6.2",
+    "django-tasks-db>=0.13",
     "flask>=3.1.3",
     "pillow>=12.2.0",
     "pyyaml>=6.0.3",
@@ -14,5 +17,26 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "factory-boy>=3.3",
     "pytest>=9.0.3",
+    "pytest-cov>=7.1",
+    "pytest-django>=4.14",
+    "respx>=0.23",
+    "time-machine>=3.6",
 ]
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "config.settings_test"
+testpaths = ["tests"]
+addopts = "--cov --cov-report=term-missing:skip-covered"
+
+[tool.coverage.run]
+branch = true
+# The facturación API and what it added to the agent; the CLI tools and the rest
+# of cfdi/ keep their own (older) tests.
+source = ["config", "solicitudes", "cfdi.transcribe"]
+omit = ["config/wsgi.py", "solicitudes/migrations/*"]
+
+[tool.coverage.report]
+fail_under = 100
+show_missing = true

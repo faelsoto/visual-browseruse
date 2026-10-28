@@ -50,6 +50,12 @@ extensions/userscript/browseruse.js
 .DS_Store
 Thumbs.db
 
+# Django
+db.sqlite3
+staticfiles/
+.coverage
+htmlcov/
+
 # Browser-use
 .browser-use/
 

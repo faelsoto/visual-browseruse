@@ -1,4 +1,7 @@
-from cfdi.guards import assert_guards, build_tools, fold, matched_stop_label
+import asyncio
+import json
+
+from cfdi.guards import ABORT_REASONS, assert_guards, build_tools, fold, matched_stop_label
 
 STOP = ("Emitir Factura", "Generar Factura y Enviar")
 
@@ -46,8 +49,8 @@ def test_custom_action_params_are_strict_schema_compatible():
     action params — every property must be an enumerated type. Regression test
     for the run that failed 6/6 steps with 'Invalid schema for response_format'."""
     cases = [
-        (build_tools(STOP), ("ready_for_review", "type_slowly")),
-        (build_tools(STOP, auto_submit=True), ("confirm_emission", "type_slowly")),
+        (build_tools(STOP), ("ready_for_review", "type_slowly", "abort")),
+        (build_tools(STOP, auto_submit=True), ("confirm_emission", "type_slowly", "abort")),
     ]
     for tools, names in cases:
         actions = tools.registry.registry.actions
@@ -88,3 +91,24 @@ def test_assert_guards_catches_unguarded_tools():
         assert str(exc) == "guarded click is not installed — built-in click is active"
     else:
         raise AssertionError("assert_guards accepted unguarded Tools")
+
+
+def test_abort_ends_the_run_as_a_failure_with_a_reason_in_both_modes():
+    for tools in (build_tools(STOP), build_tools(STOP, auto_submit=True)):
+        action = tools.registry.registry.actions["abort"]
+        assert action.param_model.model_json_schema()["properties"]["reason"]["enum"] == list(ABORT_REASONS)
+
+        result = asyncio.run(tools.registry.execute_action("abort", {
+            "reason": "fiscal_data_rejected",
+            "detail": "El portal rechazó el RFC del receptor (CFDI40147)",
+            "final_url": "https://facturacion.example.com/receptor",
+            "portal_errors_verbatim": ["CFDI40147 - El RFC no coincide"],
+        }))
+
+        assert [result.is_done, result.success] == [True, False]
+        assert json.loads(result.extracted_content) == {
+            "reason": "fiscal_data_rejected",
+            "detail": "El portal rechazó el RFC del receptor (CFDI40147)",
+            "final_url": "https://facturacion.example.com/receptor",
+            "portal_errors_verbatim": ["CFDI40147 - El RFC no coincide"],
+        }
