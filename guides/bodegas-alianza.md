@@ -23,8 +23,3 @@ last_verified: never
 - The total and purchase date the portal shows for the looked-up ticket should match the
   ticket — verify them, don't invent. The final step converts the ticket to an invoice and
   emails the XML/PDF.
-
-## Stop & completion
-First time on this portal — a human verifies. Do NOT click the final convert/emit button
-("Convertir a Factura" / "Generar Factura"). When the fiscal data is filled and only that
-button remains, call ready_for_review with its EXACT label.

@@ -1,4 +1,4 @@
-"""Refuse to start (runserver, db_worker, migrate…) without the credentials the
+"""Refuse to start (runserver, worker, migrate…) without the credentials the
 service needs: no key means anyone could create solicitudes, no secret means BXF
 rejects every callback, no OpenAI key means every ticket fails."""
 

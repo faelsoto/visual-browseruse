@@ -1,9 +1,5 @@
-# sublex: ignore next 5
 .env
-tickets/
 dist/
-/*ticket*.json
-uploads/
 
 # Python
 __pycache__/
@@ -59,12 +55,8 @@ htmlcov/
 # Browser-use
 .browser-use/
 
-# CFDI runner artifacts & PII
+# Leftovers of the old CLI/web UI on dev machines (real tickets and RFCs: never commit)
+uploads/
 runs/
 guides/_drafts/
-
-# Spikes / scratch
-experiments/
-
-# local scratch (chrome profiles, logs, screenshots)
 tmp/

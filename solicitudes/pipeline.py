@@ -65,8 +65,8 @@ def process(solicitud):
         callbacks.emit(solicitud, Status.EN_PROCESO, portal={"url": guide.portal_url})
         report = run_agent(
             guide, ticket, fiscal_from(solicitud.receptor),
-            headless=settings.HEADLESS, model=settings.INVOICE_MODEL, auto_submit=True,
-            profiles_dir=settings.BROWSER_PROFILES_DIR,
+            headless=settings.HEADLESS, model=settings.INVOICE_MODEL,
+            fallback_model=settings.INVOICE_FALLBACK_MODEL, profiles_dir=settings.BROWSER_PROFILES_DIR,
         )
         solicitud.report = {k: v for k, v in report.items() if not k.startswith("_")}
         status, detalle, extra = final_event(report, solicitud.receptor["email"])
@@ -178,7 +178,5 @@ def final_event(report, email) -> tuple[int, str, dict]:
         return Status.TIMEOUT, "El agente no terminó de facturar en los pasos permitidos", {}
     if status == "judge_failed":
         return Status.OTRO, "El agente dice que emitió la factura pero no pudimos confirmarlo en el portal; si llega el CFDI, se vincula solo", {}
-    if "error" in report:  # the browser itself failed (launch, CDP, profile lock)
-        return Status.ERROR_API, f"El navegador del agente falló: {report['error']}", {}
     detalle = report.get("detail") or report.get("final_text") or "El agente no pudo facturar el ticket"
     return ABORT_STATUS.get(report.get("reason"), Status.OTRO), detalle, {}

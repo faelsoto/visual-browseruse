@@ -1,4 +1,4 @@
-"""Ticket photo → ticket JSON, shared by the web UI and the facturación API.
+"""Ticket photo → ticket JSON, for the facturación API.
 
 The model transcribes the WHOLE ticket (the invoicing agent may need any field:
 serie, folio, billing code, items…) plus a standardized top-level `facturadata`

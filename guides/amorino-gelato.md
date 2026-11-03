@@ -53,6 +53,3 @@ last_verified: 2026-06-12
 |---|---|---|
 | ya facturado / previamente facturado | this ticket already has an invoice | abort with status already_invoiced |
 | problema técnico / problemas técnicos | the portal failed to generate the invoice due to a technical issue | abort with status aborted_error_code: tell the user to email clientes@amorinogelato.com |
-
-## Stop & completion
-The final button is "GENERAR FACTURA" — NEVER click it. If a technical-error screen appears after human review submits, the tutorial directs the user to contact clientes@amorinogelato.com, but that path is outside agent scope. When every fiscal field is filled and verified and the only remaining action is that button, call ready_for_review with the exact button label and all field values.

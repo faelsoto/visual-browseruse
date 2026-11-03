@@ -63,7 +63,7 @@ TEMPLATES = [
 DATABASES = {"default": dj_database_url.config(default=f"sqlite:///{BASE_DIR / 'db.sqlite3'}")}
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
-# Tasks live in the database; `manage.py db_worker` runs them (one at a time, so
+# Tasks live in the database; `manage.py worker` runs them (one at a time, so
 # two agents never fight over the same Chrome profile).
 TASKS = {"default": {"BACKEND": "django_tasks_db.DatabaseBackend"}}
 
@@ -91,6 +91,7 @@ FACTURACION_API_KEY = os.environ.get("FACTURACION_API_KEY", "")
 FACTURACION_WEBHOOK_SECRET = os.environ.get("FACTURACION_WEBHOOK_SECRET", "")
 
 INVOICE_MODEL = os.environ.get("INVOICE_MODEL") or "gpt-5.4"
+INVOICE_FALLBACK_MODEL = os.environ.get("INVOICE_FALLBACK_MODEL") or "gpt-5.4-mini"
 TRANSCRIBE_MODEL = os.environ.get("TICKET_TRANSCRIBE_MODEL") or INVOICE_MODEL
 # Same switch as the CLI: empty shows the browser, any value runs headless.
 HEADLESS = bool(os.environ.get("HEADLESS", "").strip())

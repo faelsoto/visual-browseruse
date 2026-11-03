@@ -62,8 +62,3 @@ last_verified: 2026-06-14
 | CFDI40147 | receptor name/CP/régimen don't match the SAT registry (DomicilioFiscalReceptor) | abort with status aborted_error_code: tell the user to match their Constancia de Situación Fiscal exactly — this is a data problem, retrying navigation will not fix it |
 | No se encontró el recibo | folio/total don't match a purchase | one re-verify of folio+total, then abort |
 | ya facturado / previamente facturado | this ticket already has an invoice | abort with status already_invoiced |
-
-## Stop & completion
-The final button is "Emitir Factura" — NEVER click it (nor "Generar Factura y Enviar").
-When every fiscal field is filled and verified and the only remaining action is that
-button, call ready_for_review with the exact button label and all field values.

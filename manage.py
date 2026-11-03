@@ -3,7 +3,7 @@
 
     uv run manage.py migrate
     uv run manage.py runserver          # POST /v1/solicitudes, /admin
-    uv run manage.py db_worker          # runs the agent and delivers callbacks
+    uv run manage.py worker             # runs the agent and delivers callbacks
 """
 
 import os

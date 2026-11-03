@@ -41,8 +41,10 @@ def test_the_prompt_asks_for_what_bxf_and_the_matcher_need():
 
 
 def test_parse_json_digs_the_object_out_of_prose_or_gives_up():
-    assert parse_json('Here it is: {"facturadata": {"store_name": "Double R Diner"}} enjoy') == {"facturadata": {"store_name": "Double R Diner"}}
+    assert parse_json('{"facturadata": {"store_name": "Double R Diner"}}') == {"facturadata": {"store_name": "Double R Diner"}}
+    assert parse_json('Sure!\n```json\n{"facturadata": {"store_name": "Double R Diner"}}\n```') == {"facturadata": {"store_name": "Double R Diner"}}
     assert parse_json("Here it is: {store_name: Double R Diner}") is None
+    assert parse_json("[1, 2, 3]") is None  # an array is not a ticket
     assert parse_json("") is None
 
 
@@ -60,3 +62,12 @@ def test_normalize_image_flattens_transparency_and_turns_photos_upright():
     assert mime == "image/jpeg"
     assert [Image.open(io.BytesIO(flattened)).mode, Image.open(io.BytesIO(flattened)).size] == ["RGB", (300, 100)]
     assert Image.open(io.BytesIO(upright)).size == (100, 300)
+
+
+def test_normalize_image_caps_the_long_side_and_gives_back_what_it_cannot_read():
+    buf = io.BytesIO()
+    Image.new("RGB", (4000, 3000), (10, 20, 30)).save(buf, format="PNG")
+    capped, mime = normalize_image(buf.getvalue())
+
+    assert [mime, capped[:3], Image.open(io.BytesIO(capped)).size] == ["image/jpeg", b"\xff\xd8\xff", (2048, 1536)]
+    assert normalize_image(b"definitely not an image") == (b"definitely not an image", "")

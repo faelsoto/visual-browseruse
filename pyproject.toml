@@ -1,7 +1,7 @@
 [project]
 name = "visual-browseruse"
 version = "0.1.0"
-description = "Add your description here"
+description = "Facturación API: invoices BXF tickets on merchant portals with a browser agent"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
@@ -9,8 +9,10 @@ dependencies = [
     "dj-database-url>=3.0",
     "django>=6.1,<6.2",
     "django-tasks-db>=0.13",
-    "flask>=3.1.3",
+    "httpx>=0.28",
+    "openai>=2.16",
     "pillow>=12.2.0",
+    "python-dotenv>=1.0",
     "pyyaml>=6.0.3",
     "tldextract>=5.3.1",
 ]
@@ -32,9 +34,7 @@ addopts = "--cov --cov-report=term-missing:skip-covered"
 
 [tool.coverage.run]
 branch = true
-# The facturación API and what it added to the agent; the CLI tools and the rest
-# of cfdi/ keep their own (older) tests.
-source = ["config", "solicitudes", "cfdi.transcribe"]
+source = ["config", "solicitudes", "cfdi"]
 omit = ["config/wsgi.py", "solicitudes/migrations/*"]
 
 [tool.coverage.report]

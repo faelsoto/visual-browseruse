@@ -40,12 +40,6 @@ def test_an_unconfirmed_emission_is_otro():
     )
 
 
-def test_a_browser_that_failed_to_start_is_error_api():
-    report = {"status": "aborted", "error": "another run probably has the 'double-r-diner' profile open"}
-
-    assert final_event(report, "x") == (500, "El navegador del agente falló: another run probably has the 'double-r-diner' profile open", {})
-
-
 def test_each_abort_reason_has_its_status():
     statuses = {
         reason: final_event({"status": "aborted", "reason": reason, "detail": "d"}, "x")[0]

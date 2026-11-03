@@ -1,25 +1,28 @@
-"""Load and validate compiled invoicing guides (playbooks) from guides/*.md.
+"""Load and validate the invoicing guides (playbooks) in guides/*.md.
 
-A guide is YAML frontmatter (machine-read: matching keys, gate labels, limits)
+A guide is YAML frontmatter (machine-read: matching keys, submit labels, limits)
 plus a markdown body (model-read: steps, quirks, error map). No index file:
 with up to ~100 guides a frontmatter scan takes milliseconds, and validating
 at load time removes generated-artifact sync risk.
 """
 
+import logging
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
 
+logger = logging.getLogger(__name__)
+
 # A guide can be just a few hints: only the essentials are required; the rest
-# default so a new guide is id + description + match + portal_url + stop + body.
+# default so a new guide is id + description + match + portal_url + body.
 REQUIRED_KEYS = ["id", "description", "match", "portal_url"]
 
 # Universal receptor bundle — the default required_fiscal_fields for any guide.
 DEFAULT_FISCAL_FIELDS = ("rfc", "nombre", "cp", "regimen_fiscal", "uso_cfdi", "email")
 
-# chars/4 ≈ tokens; real tokenizer arrives with the phase-2 compiler
+# chars/4 ≈ 5k tokens
 BODY_BUDGET_CHARS = 20_000
 
 # Canonical placeholder → default ticket-JSON path. A guide overrides entries via
@@ -113,24 +116,16 @@ _GENERIC_REST = """\
 |---|---|---|
 | ya facturado / previamente facturado | this ticket already has an invoice | abort with status already_invoiced |
 | CFDI40147 / domicilio fiscal / no coincide con el SAT | receptor RFC/name/CP/régimen ≠ SAT registry | abort aborted_error_code: tell the user to match their Constancia de Situación Fiscal |
-| problema técnico / intente más tarde / error al generar | portal-side failure | abort aborted_error_code |
-
-## Stop & completion
-First encounter with this portal — a human verifies. NEVER click a final emit button
-(labels containing Emitir / Generar / Timbrar / Facturar / Enviar at the last step).
-When the form is filled and only that button remains, call ready_for_review with the
-EXACT label of that button — that is what teaches the portal's real stop label."""
+| problema técnico / intente más tarde / error al generar | portal-side failure | abort aborted_error_code |"""
 
 GENERIC_HINTS_BODY = _GENERIC_INTRO + _START_FROM_URL + "\n" + _GENERIC_REST
 GENERIC_SEARCH_HINTS_BODY = _GENERIC_INTRO + _START_FROM_SEARCH + "\n" + _GENERIC_REST
 
-# High-confidence final-emit verbs the click-guard blocks by default — for unknown
-# portals AND any guide that doesn't declare its own stop.before_labels. The agent
-# is told to recognize the final-submit button itself (its policy); this is the
-# mechanical safety net under that judgment. Bare "Generar Factura" is deliberately
-# excluded — it's the ENTRY button on some portals (San Pablo) and the FINAL button
-# on others (Amorino), so it can't be blocked blindly; a guide adds the exact label
-# only when it wants precision (e.g. for unattended auto-submit).
+# High-confidence final-emit labels, named to the agent as the likely submit button
+# for unknown portals AND any guide that doesn't declare its own stop.before_labels.
+# Bare "Generar Factura" is deliberately excluded — it's the ENTRY button on some
+# portals (San Pablo) and the FINAL button on others (Amorino); a guide names its
+# exact label when it knows it.
 GENERIC_STOP_LABELS = (
     "Timbrar", "Emitir Factura", "Emitir CFDI", "Generar CFDI",
     "Generar Factura y Enviar", "Generar y Enviar", "Enviar Factura", "Facturar y Enviar",
@@ -240,7 +235,7 @@ def generic_guide(ticket: dict) -> Guide:
     )
 
 
-def parse_guide(path: Path, allow_review_placeholder: bool = False) -> Guide:
+def parse_guide(path: Path) -> Guide:
     text = path.read_text(encoding="utf-8")
     if not text.startswith("---\n"):
         raise GuideError(f"{path.name}: missing frontmatter opening '---'")
@@ -267,15 +262,10 @@ def parse_guide(path: Path, allow_review_placeholder: bool = False) -> Guide:
         if "/" in d or d.startswith("www."):
             raise GuideError(f"{path.name}: match.domains entries must be bare eTLD+1, got {d!r}")
 
-    # stop is optional: omit it and the agent figures out the final-submit button
-    # (per its policy), with the default emit-verb set as the mechanical safety net.
+    # stop.before_labels names the final submit button; omit it and the agent
+    # recognizes the button itself, starting from the default emit labels.
     stop = fm.get("stop") or {}
     labels = tuple(str(s) for s in stop.get("before_labels", [])) or GENERIC_STOP_LABELS
-    if "REVIEW_REQUIRED" in labels and not allow_review_placeholder:
-        raise GuideError(
-            f"{path.name}: stop.before_labels contains the compiler placeholder "
-            f"REVIEW_REQUIRED — a human must confirm the real final-submit label first"
-        )
 
     window = fm.get("invoicing_window") or {}
     patience = fm.get("patience") or {}
@@ -323,7 +313,7 @@ def load_guides(guides_dir: Path) -> list[Guide]:
                 if prior != g.id:
                     problems.append(f"{kind} {key!r} claimed by both {prior!r} and {g.id!r}")
         if len(g.body) > BODY_BUDGET_CHARS:
-            print(f"warning: guide {g.id} body is {len(g.body)} chars (> {BODY_BUDGET_CHARS} ≈ 5k tokens)")
+            logger.warning("guide %s body is %s chars (> %s ≈ 5k tokens)", g.id, len(g.body), BODY_BUDGET_CHARS)
     if problems:
         raise GuideError("duplicate match claims: " + "; ".join(problems))
     return guides

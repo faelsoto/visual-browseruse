@@ -1,7 +1,7 @@
 """Pre-flight validation: every data problem we can catch before a browser opens.
 
 Reports ALL problems at once (not first-only). The SAT catalogs are vendored
-below — they change rarely; the phase-2 compiler PR owns keeping them current.
+below — they change rarely.
 """
 
 import calendar
@@ -161,7 +161,3 @@ def validate_ticket(ticket: dict, guide: Guide, today: date) -> list[str]:
                 )
     return errors
 
-
-def preflight(ticket: dict, fiscal: dict, guide: Guide, today: date) -> list[str]:
-    """All blocking problems, or an empty list when it's safe to open a browser."""
-    return validate_ticket(ticket, guide, today) + validate_fiscal(fiscal, guide.required_fiscal_fields)
